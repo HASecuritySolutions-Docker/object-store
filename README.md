@@ -1,5 +1,70 @@
 # object-store
 
-Container image built from an unmodified MinIO release. Build files and licence notices arrive in the first pull request.
+**object-store**: an unmodified build of MinIO™ object storage, release `RELEASE.2025-10-15T17-29-55Z`
+(upstream commit `9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a`), compiled from the upstream source at
+https://github.com/minio/minio. No source changes have been made.
 
-This project is not affiliated with or endorsed by MinIO, Inc.
+MinIO is licensed under the GNU Affero General Public License v3.0 or later (see `LICENSE`, `NOTICE` and
+`CREDITS`). The complete corresponding source for each published image is the upstream commit above, together with
+the Dockerfile and build scripts in this repository. The upstream source and all Go module dependencies are
+attached to each GitHub Release.
+
+This image is built and published by H&A Security Solutions, LLC d/b/a Tellaro. It is not affiliated with, endorsed
+by or supported by MinIO, Inc. MinIO is a trademark of MinIO, Inc. Upstream MinIO is archived. Provided without
+warranty, as stated in the AGPL.
+
+## Image
+
+`hasecuritysolutions/object-store:<version>` for `linux/amd64` and `linux/arm64`.
+
+| | |
+|---|---|
+| Base | `scratch` (no operating-system packages) |
+| Binaries | `/usr/bin/minio` (unmodified upstream build), `/usr/bin/healthcheck` (probe, from `healthcheck/`) |
+| Entrypoint / default command | `/usr/bin/minio` / `server /data --console-address :9001` |
+| Ports | 9000 (S3 API), 9001 (console) |
+| Data | `/data` (a volume) |
+| User | `65532:65532` (non-root) |
+| Health check | `/usr/bin/healthcheck` requests `http://127.0.0.1:9000/minio/health/live` and fails unless it returns 200 |
+| Licences | `/licenses/` (`LICENSE`, `NOTICE`, `CREDITS`, `SOURCE.txt`, `LICENSE-BUILD-FILES`, CA bundle copyright) |
+
+Because the entrypoint is the `minio` binary, pass only its arguments as the command, for example
+`server /data --console-address ":9001"`.
+
+The container runs as UID/GID 65532. A bind-mounted data directory must be writable by that user
+(`chown -R 65532:65532 <dir>`), or run the container with `--user` set to the directory's owner.
+
+The image has no shell or curl. Use the built-in health check, or `["CMD", "/usr/bin/healthcheck"]` in Compose.
+
+## Versions
+
+Git tags are `v<YYYY.MM.DD>-r<N>`: the date of the MinIO release and a build revision, for example `v2025.10.15-r1`
+for `RELEASE.2025-10-15T17-29-55Z`. The image tag is the git tag without the `v` (`2025.10.15-r1`). Each image tag
+is published once and never overwritten; a rebuild of the same MinIO release (new Go patch release, CA bundle,
+build change) gets the next `-r<N>`. There is no `latest` tag.
+
+## Building
+
+```sh
+docker build --build-arg VCS_REF="$(git rev-parse HEAD)" -t object-store .
+```
+
+The build fetches the pinned upstream commit, fails if the release tag no longer points at it, and compiles with
+`CGO_ENABLED=0` and the version information that upstream's Makefile sets for releases. `SOURCE.txt` records the
+pins and the exact build command.
+
+## Corresponding source
+
+```sh
+scripts/source-bundle.sh dist
+```
+
+writes the upstream source archive, an archive of every Go module zip from `go mod download`, and `SHA256SUMS`.
+CI attaches these to the GitHub Release for each `v*` tag before the image is pushed. Release assets stay published
+for as long as any image built from them is available.
+
+## Licence
+
+The image as a whole, and MinIO, are licensed under the GNU Affero General Public License v3.0 or later
+(`LICENSE`). The files written for this repository (`Dockerfile`, `healthcheck/`, `scripts/`, `.github/` and this
+README) are also available under the MIT licence in `LICENSE-BUILD-FILES`.
