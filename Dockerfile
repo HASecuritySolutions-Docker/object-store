@@ -10,10 +10,12 @@
 ARG MINIO_RELEASE=RELEASE.2025-10-15T17-29-55Z
 ARG MINIO_COMMIT=9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a
 ARG MINIO_REPO=https://github.com/minio/minio.git
-# go.mod at the pinned commit: "go 1.24.0", "toolchain go1.24.8". We build with the
-# latest 1.24 patch release so the Go standard library carries its security fixes.
-ARG GO_VERSION=1.24.13
-ARG GO_IMAGE=golang:1.24.13-bookworm@sha256:1a6d4452c65dea36aac2e2d606b01b4a029ec90cc1ae53890540ce6173ea77ac
+# go.mod at the pinned commit: "go 1.24.0", "toolchain go1.24.8". Go 1.24 is end of
+# life, so we build with the latest supported release (1.26.x) to get the standard
+# library's security fixes. A newer toolchain is not a source modification: go.mod
+# and go.sum are unchanged (GOTOOLCHAIN=local, -mod=readonly).
+ARG GO_VERSION=1.26.11
+ARG GO_IMAGE=golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
 
 # ---- Build stage: compile MinIO on the build platform, cross-compile to target ----
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS build

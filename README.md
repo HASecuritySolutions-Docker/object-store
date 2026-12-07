@@ -50,7 +50,9 @@ docker build --build-arg VCS_REF="$(git rev-parse HEAD)" -t object-store .
 ```
 
 The build fetches the pinned upstream commit, fails if the release tag no longer points at it, and compiles with
-`CGO_ENABLED=0` and the version information that upstream's Makefile sets for releases. `SOURCE.txt` records the
+`CGO_ENABLED=0` and the version information that upstream's Makefile sets for releases. The toolchain is Go 1.26.11
+(`golang:1.26.11-bookworm`, pinned by digest); upstream's `go.mod` names Go 1.24, which is end of life, and a newer
+toolchain does not change any MinIO source, `go.mod` or `go.sum`. `SOURCE.txt` records the
 pins and the exact build command.
 
 ## Corresponding source
