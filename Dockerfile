@@ -61,6 +61,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     set -eu; \
     stamp="${MINIO_RELEASE#RELEASE.}"; \
+    if ! echo "${MINIO_RELEASE}" | grep -Eq '^RELEASE\.[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}Z$'; then \
+      echo "MINIO_RELEASE '${MINIO_RELEASE}' is not RELEASE.YYYY-MM-DDTHH-MM-SSZ" >&2; exit 1; \
+    fi; \
     version="$(echo "${stamp}" | sed -E 's/^([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2})-([0-9]{2})-([0-9]{2})Z$/\1T\2:\3:\4Z/')"; \
     ldflags="$(GOOS='' GOARCH='' MINIO_RELEASE=RELEASE go run buildscripts/gen-ldflags.go "${version}")"; \
     echo "ldflags: ${ldflags}"; \
