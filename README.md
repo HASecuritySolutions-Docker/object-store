@@ -60,6 +60,13 @@ The build fetches the pinned upstream commit, fails if the release tag no longer
 toolchain does not change any MinIO source, `go.mod` or `go.sum`. `SOURCE.txt` records the
 pins and the exact build command.
 
+To run the same smoke test as CI against a local image (version, health, and an S3 round trip as the default user
+and as `--user 0:0` with a bind-mounted data folder):
+
+```sh
+scripts/smoke-test.sh object-store
+```
+
 ## Corresponding source
 
 ```sh
@@ -69,6 +76,32 @@ scripts/source-bundle.sh dist
 writes the upstream source archive, an archive of every Go module zip from `go mod download`, and `SHA256SUMS`.
 CI attaches these to the GitHub Release for each `v*` tag before the image is pushed. Release assets stay published
 for as long as any image built from them is available.
+
+## Security patches
+
+- **Unmodified rebuild:** a new Go patch release, a newer CA bundle or a change to the build files only. Update the
+  pins (`Dockerfile`, `SOURCE.txt`, this README) and release it as the next `-r<N>` of the same MinIO release.
+- **Modification:** any change to MinIO source, `go.mod` or `go.sum`, including bumping a vulnerable dependency to
+  clear a scanner finding. This is no longer an unmodified build. Tell Legal the same day and follow the patch
+  sequence in §4 of Legal's MinIO memo (patched source public before or with the image, a non-MinIO name for the
+  image and binary, and the AGPL §13 source offer). Don't let the paperwork delay the fix.
+
+## Release checklist
+
+Before the first tag:
+
+- [ ] The Docker Hub repository `hasecuritysolutions/object-store` exists, and its description is the source paragraph
+      at the top of this README (the "complete corresponding source" directions, next to the image).
+- [ ] Docker Hub immutable tags are turned on for the repository.
+- [ ] A GitHub tag ruleset restricts creating, updating and deleting `v*` tags to admins.
+- [ ] The `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` repository secrets are set.
+
+Each release:
+
+- [ ] The commit to tag has been merged to `main` (CI refuses tags that are not on `main`).
+- [ ] Tag `v<YYYY.MM.DD>-r<N>` matching the MinIO release date and the next unused `N`.
+- [ ] CI refuses to overwrite an existing image tag or GitHub Release. If a release run fails after creating the
+      Release, don't delete or reuse it: fix the cause and tag the next `-r<N>`.
 
 ## Licence
 
