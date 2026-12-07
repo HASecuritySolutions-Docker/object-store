@@ -25,7 +25,7 @@ warranty, as stated in the AGPL.
 | Ports | 9000 (S3 API), 9001 (console) |
 | Data | `/data` (a volume) |
 | User | `65532:65532` (non-root) |
-| Health check | `/usr/bin/healthcheck` requests `http://127.0.0.1:9000/minio/health/live` and fails unless it returns 200 |
+| Health check | `/usr/bin/healthcheck` requests `http://127.0.0.1:9000/minio/health/live` (or `$HEALTHCHECK_URL`) and fails unless it returns 200 |
 | Licences | `/licenses/` (`LICENSE`, `NOTICE`, `CREDITS`, `SOURCE.txt`, `LICENSE-BUILD-FILES`, CA bundle copyright) |
 
 Because the entrypoint is the `minio` binary, pass only its arguments as the command, for example
@@ -35,6 +35,11 @@ The container runs as UID/GID 65532. A bind-mounted data directory must be writa
 (`chown -R 65532:65532 <dir>`), or run the container with `--user` set to the directory's owner.
 
 The image has no shell or curl. Use the built-in health check, or `["CMD", "/usr/bin/healthcheck"]` in Compose.
+
+If MinIO serves TLS or listens on a port other than 9000, the default health check fails: set `HEALTHCHECK_URL` on the
+container, for example `HEALTHCHECK_URL=https://localhost:9443/minio/health/live`. HTTPS certificates are always
+verified (there is no option to skip verification): the certificate must chain to the image's CA bundle, or point
+`SSL_CERT_FILE` / `SSL_CERT_DIR` at the CA that signed it, and must be valid for the host name in the URL.
 
 ## Versions
 
