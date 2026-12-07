@@ -1,0 +1,28 @@
+object-store: complete corresponding source
+===========================================
+
+This image contains an unmodified build of MinIO(TM). No upstream source file,
+go.mod or go.sum has been changed.
+
+Build repository:  https://github.com/HASecuritySolutions-Docker/object-store
+                   (Dockerfile, healthcheck/, scripts/ and .github/workflows/ at the
+                   commit in the image label org.opencontainers.image.revision)
+Upstream:          https://github.com/minio/minio
+Upstream tag:      RELEASE.2025-10-15T17-29-55Z
+Upstream commit:   9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a
+                   (the build fails if the tag no longer resolves to this commit)
+Go toolchain:      go1.26.11 (golang:1.26.11-bookworm, pinned by digest in the Dockerfile)
+                   upstream go.mod: "go 1.24.0", "toolchain go1.24.8"
+Build command:     CGO_ENABLED=0 GOTOOLCHAIN=local GOOS=linux GOARCH=<amd64|arm64> \
+                     go build -tags kqueue -trimpath \
+                     -ldflags "$(MINIO_RELEASE=RELEASE go run buildscripts/gen-ldflags.go 2025-10-15T17:29:55Z)" \
+                     -o /usr/bin/minio .
+                   (the release ldflags of upstream's Makefile, run in the upstream checkout)
+Final base:        scratch (no operating-system packages)
+
+Source archives attached to each GitHub Release of the build repository
+(produced by scripts/source-bundle.sh):
+  minio-RELEASE.2025-10-15T17-29-55Z-src.tar.gz    upstream source at the commit above
+  minio-RELEASE.2025-10-15T17-29-55Z-gomod.tar.gz  every Go module zip from `go mod download`
+                                                   ($GOMODCACHE/cache/download)
+  SHA256SUMS

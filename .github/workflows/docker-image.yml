@@ -1,0 +1,196 @@
+name: Build
+
+# build:   every pull request, every push to main and every v* tag. Builds the amd64
+#          image and runs the smoke test. Read-only token, nothing is published.
+# release: v* tags only, after build passes. Publishes the source bundle as a GitHub
+#          Release, then the multi-arch image. Publishing happens only for tags so that
+#          every image on Docker Hub has its source archives attached to a Release
+#          (AGPL-3.0 section 6).
+on:
+  push:
+    branches:
+      - 'main'
+      - 'master'
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - 'main'
+      - 'master'
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: hasecuritysolutions/object-store
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # https://github.com/docker/setup-buildx-action
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build (amd64, local)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: object-store:ci
+          build-args: |
+            VCS_REF=${{ github.sha }}
+
+      # --version, health check and S3 round trip as the default user and as
+      # --user 0:0 with a bind-mounted data folder.
+      - name: Smoke test
+        run: scripts/smoke-test.sh object-store:ci
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub Release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history and origin/main, for the on-main check
+          persist-credentials: false
+
+      # Tag scheme: v<YYYY.MM.DD of the MinIO release>-r<N>, e.g. v2025.10.15-r1.
+      # The image tag is the git tag without the "v"; it is never re-published.
+      - name: Check release tag
+        id: release
+        env:
+          GIT_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          minio_release="$(sed -n 's/^ARG MINIO_RELEASE=//p' Dockerfile | head -n 1)"
+          expected_date="$(echo "${minio_release}" | sed -E 's/^RELEASE\.([0-9]{4})-([0-9]{2})-([0-9]{2})T.*/\1.\2.\3/')"
+          if ! echo "${GIT_TAG}" | grep -Eq "^v${expected_date//./\\.}-r[0-9]+$"; then
+            echo "::error::tag ${GIT_TAG} does not match v${expected_date}-r<N> for ${minio_release}"
+            exit 1
+          fi
+          echo "version=${GIT_TAG#v}" >> "${GITHUB_OUTPUT}"
+          echo "minio_release=${minio_release}" >> "${GITHUB_OUTPUT}"
+
+      # Logged in, the registry answers a missing tag with "not found"; anonymous
+      # clients get an ambiguous "access denied" for repositories they cannot see.
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # Image tags are immutable. Only a clear "not found" / "manifest unknown"
+      # answer counts as absent; any other error (auth, network, rate limit) fails.
+      - name: Refuse to overwrite a published image tag
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          if out="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" 2>&1)"; then
+            echo "::error::${IMAGE}:${VERSION} already exists; image tags are immutable, cut a new -rN tag"
+            exit 1
+          fi
+          if grep -Eiq '(: not found$|manifest unknown)' <<<"${out}"; then
+            echo "${IMAGE}:${VERSION} is not published yet"
+          else
+            echo "${out}"
+            echo "::error::could not determine whether ${IMAGE}:${VERSION} exists"
+            exit 1
+          fi
+
+      - name: Check the tag is on main
+        env:
+          GIT_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag_commit="$(git rev-parse "refs/tags/${GIT_TAG}^{commit}")"
+          if ! git merge-base --is-ancestor "${tag_commit}" origin/main; then
+            echo "::error::${GIT_TAG} (${tag_commit}) is not on main; tag a merged commit"
+            exit 1
+          fi
+
+      # An existing Release is never modified (no --clobber): fail and cut a new -rN tag.
+      - name: Refuse to overwrite a GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GIT_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if out="$(gh release view "${GIT_TAG}" 2>&1)"; then
+            echo "::error::a GitHub Release for ${GIT_TAG} already exists; cut a new -rN tag"
+            exit 1
+          fi
+          if ! grep -Eiq '^release not found$' <<<"${out}"; then
+            echo "${out}"
+            echo "::error::could not determine whether a Release for ${GIT_TAG} exists"
+            exit 1
+          fi
+
+      # Corresponding source: built and released before the image is pushed.
+      - name: Build source bundle
+        run: scripts/source-bundle.sh dist
+      - name: Create GitHub Release with source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GIT_TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.release.outputs.version }}
+          MINIO_RELEASE: ${{ steps.release.outputs.minio_release }}
+        run: |
+          set -euo pipefail
+          {
+            echo "Image: \`${IMAGE}:${VERSION}\` (linux/amd64, linux/arm64)"
+            echo
+            echo "An unmodified build of MinIO™ ${MINIO_RELEASE} from upstream source."
+            echo "The complete corresponding source is the upstream source and Go module archives attached"
+            echo "below, together with this repository at ${GIT_TAG}. See SOURCE.txt for the pins."
+            echo
+            echo "Not affiliated with, endorsed by or supported by MinIO, Inc. MinIO is a trademark of MinIO, Inc."
+          } > release-notes.md
+          gh release create "${GIT_TAG}" --verify-tag --title "${GIT_TAG}" --notes-file release-notes.md \
+            dist/*.tar.gz dist/SHA256SUMS
+
+      - name: Docker meta
+        id: prep
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: |
+            ${{ env.IMAGE }}
+          # Only the immutable release tag: no latest, branch, major/minor or sha tags.
+          flavor: |
+            latest=false
+          tags: |
+            type=match,pattern=v(.*),group=1
+
+      # https://github.com/docker/setup-qemu-action
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      # https://github.com/docker/setup-buildx-action
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build and push (multi-arch)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.prep.outputs.tags }}
+          # OCI labels come from the Dockerfile (wording required by the licence memo);
+          # metadata-action's generated labels are deliberately not applied.
+          build-args: |
+            VCS_REF=${{ github.sha }}
